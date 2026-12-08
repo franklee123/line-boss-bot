@@ -1,0 +1,55 @@
+{
+  "1": {
+    "kill_at": "2026-12-07T16:18:37.214272",
+    "respawn_at": "2026-12-10T15:18:37.214272",
+    "reminded": false
+  },
+  "2": {
+    "respawn_at": "2026-12-09T16:42:00",
+    "reminded": false
+  },
+  "3": {
+    "respawn_at": null,
+    "reminded": false
+  },
+  "4": {
+    "respawn_at": null,
+    "reminded": false
+  },
+  "5": {
+    "respawn_at": null,
+    "reminded": false
+  },
+  "6": {
+    "respawn_at": null,
+    "reminded": false
+  },
+  "7": {
+    "respawn_at": "2026-12-07T19:47:00",
+    "reminded": true
+  },
+  "8": {
+    "respawn_at": null,
+    "reminded": false
+  },
+  "9": {
+    "respawn_at": null,
+    "reminded": false
+  },
+  "10": {
+    "respawn_at": null,
+    "reminded": false
+  },
+  "11": {
+    "respawn_at": null,
+    "reminded": false
+  },
+  "12": {
+    "respawn_at": null,
+    "reminded": false
+  },
+  "13": {
+    "respawn_at": null,
+    "reminded": false
+  }
+}
