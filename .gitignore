@@ -1,0 +1,6 @@
+*.bat
+boss_timers.json
+boss_aliases.json
+__pycache__/
+*.pyc
+.env
