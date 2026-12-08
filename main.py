@@ -15,7 +15,7 @@ from linebot.v3.messaging import (
     PushMessageRequest,
     TextMessage,
 )
-from linebot.v3.webhooks import MessageEvent, TextMessageContent
+from linebot.v3.webhooks import MessageEvent, TextMessageContent, JoinEvent
 
 CHANNEL_ACCESS_TOKEN = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "")
 CHANNEL_SECRET = os.getenv("LINE_CHANNEL_SECRET", "")
@@ -335,9 +335,18 @@ async def callback(request: Request):
     return "OK"
 
 
+@handler.add(JoinEvent)
+def handle_join(event: JoinEvent):
+    gid = getattr(event.source, "group_id", None)
+    if gid:
+        print(f"[DEBUG] 機器人被加入群組 -> group_id: {gid}")
+
+
 @handler.add(MessageEvent, message=TextMessageContent)
 def handle_text_message(event: MessageEvent):
     gid = getattr(event.source, "group_id", None)
+    if gid and gid != NOTIFY_TARGET_ID:
+        print(f"[DEBUG] 收到其他群組訊息 -> group_id: {gid}")
     if NOTIFY_TARGET_ID and gid != NOTIFY_TARGET_ID:
         return
 
