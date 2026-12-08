@@ -122,28 +122,40 @@ def resolve_boss_id(token: str):
 
 def format_boss_label(bid: int) -> str:
     info = BOSS_DEFINITIONS[bid]
-    return f"{bid}.{info['name']}"
+    return f"[{bid}]{info['name']}"
 
 
-def format_respawn_label(dt: datetime, now: datetime) -> str:
+def parse_iso_dt(iso_str: str) -> datetime:
+    dt = datetime.fromisoformat(iso_str)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=TZ)
+    return dt.astimezone(TZ)
+
+
+def format_time_str(dt: datetime, now: datetime) -> str:
     if dt.date() == now.date():
-        day_str = "今天"
-    elif dt.date() == (now + timedelta(days=1)).date():
-        day_str = "明天"
-    else:
-        day_str = dt.strftime("%m/%d")
-    return f"{day_str} {dt.strftime('%H:%M:%S')}"
+        return dt.strftime("%H:%M:%S")
+    return dt.strftime("%m/%d %H:%M:%S")
 
 
-def format_remaining(seconds: float) -> str:
+def format_remaining_text(seconds: float) -> str:
     total = int(seconds)
     if total <= 0:
-        return "已可重生"
-    hours, rem = divmod(total, 3600)
+        return "已重生，尚未擊殺"
+    days, rem = divmod(total, 86400)
+    hours, rem = divmod(rem, 3600)
     minutes, secs = divmod(rem, 60)
+
+    parts = []
+    if days > 0:
+        parts.append(f"{days} 天")
     if hours > 0:
-        return f"{hours}小時{minutes:02d}分"
-    return f"{minutes}分{secs:02d}秒"
+        parts.append(f"{hours} 小時")
+    if minutes > 0:
+        parts.append(f"{minutes} 分")
+    if days == 0 and hours == 0:
+        parts.append(f"{secs} 秒")
+    return f"剩 {' '.join(parts)}"
 
 
 def parse_manual_time(time_str: str, now: datetime):
@@ -174,32 +186,28 @@ def parse_manual_time(time_str: str, now: datetime):
 
 
 def build_board_text(now: datetime) -> str:
-    active = []
+    tracked = []
     untracked = []
 
-    for bid, info in BOSS_DEFINITIONS.items():
+    for bid in BOSS_DEFINITIONS:
         record = boss_timers.get(str(bid))
         if record and record.get("respawn_at"):
-            respawn_dt = datetime.fromisoformat(record["respawn_at"])
+            respawn_dt = parse_iso_dt(record["respawn_at"])
             rem = (respawn_dt - now).total_seconds()
-            active.append((rem, bid, respawn_dt))
+            tracked.append((rem, bid, respawn_dt))
         else:
             untracked.append(bid)
 
-    active.sort(key=lambda x: x[0])
+    tracked.sort(key=lambda x: x[0])
 
-    lines = [f"📋【渡鴉2 王表狀態】({now.strftime('%m/%d %H:%M')})"]
-    if active:
-        lines.append("\n⏱️ 已登記重生時間：")
-        for rem, bid, respawn_dt in active:
-            status = "🔴 已重生 / 待確認" if rem <= 0 else f"倒數 {format_remaining(rem)}"
-            lines.append(f"• {format_boss_label(bid)}｜{format_respawn_label(respawn_dt, now)}（{status}）")
-    else:
-        lines.append("\n（目前尚無已登記的王時間）")
+    lines = [f"【王重生時間表】({now.strftime('%m/%d %H:%M:%S')})"]
+    for rem, bid, respawn_dt in tracked:
+        t_str = format_time_str(respawn_dt, now)
+        r_str = format_remaining_text(rem)
+        lines.append(f"- {format_boss_label(bid)}：{t_str}（{r_str}）")
 
-    if untracked:
-        lines.append("\n⚪ 未登記：")
-        lines.append("、".join(format_boss_label(b) for b in untracked))
+    for bid in untracked:
+        lines.append(f"- {format_boss_label(bid)}：00:00（未設定）")
 
     return "\n".join(lines)
 
@@ -212,27 +220,27 @@ def build_alias_text() -> str:
         if bid in grouped and alias not in grouped[bid]:
             grouped[bid].append(alias)
 
-    lines = ["🏷️【王編號與簡稱對照表】"]
+    lines = ["【王編號與簡稱對照表】"]
     for bid in BOSS_DEFINITIONS:
         aliases_str = "、".join(grouped[bid]) if grouped[bid] else "無"
-        lines.append(f"{format_boss_label(bid)}：{aliases_str}")
-    lines.append("\n💡 新增簡稱：add <王編號或名稱> <新簡稱>")
+        lines.append(f"- {format_boss_label(bid)}：{aliases_str}")
+    lines.append("\n新增簡稱：add <王編號或名稱> <新簡稱>")
     return "\n".join(lines)
 
 
 def build_help_text() -> str:
     return (
-        "📖【王表機器人指令說明】\n"
-        "• kb：查看目前所有王的重生時間表\n"
-        "• k <王>：登記現在擊殺（依 71h / 167h 自動算下次重生）\n"
-        "• set <王> <時間>：手動設定重生時間（如 set 6 21:30 或 set 猴子 12/10 14:00）\n"
-        "• add <王> <簡稱>：新增王的簡稱（如 add 6 齊天大聖）\n"
-        "• alias：查看所有王的編號與可用簡稱\n"
-        "• 取消 <王>：清除單一隻王的計時紀錄\n"
-        "• reset /all：清空全部王的重生紀錄\n"
-        "• id：查看目前群組 ID\n"
-        "• /help：顯示此說明\n\n"
-        "🔔 自動推播：每日 11:20 與 19:20 提醒打裂縫、王重生前 60 秒提醒"
+        "【王表機器人指令說明】\n"
+        "- kb：查看王重生時間表\n"
+        "- k <王>：登記現在擊殺（71h / 167h）\n"
+        "- set <王> <時間>：手動設定重生時間\n"
+        "- add <王> <簡稱>：新增王的簡稱\n"
+        "- alias：查看所有王的簡稱\n"
+        "- 取消 <王>：清除單一隻王的紀錄\n"
+        "- reset /all：清空全部王的紀錄\n"
+        "- id：查看目前群組 ID\n"
+        "- /help：查看指令說明\n\n"
+        "自動推播：每日 11:20 與 19:20 裂縫提醒、王重生前 60 秒提醒"
     )
 
 
@@ -259,64 +267,67 @@ def push_text(target_id: str, text: str):
 async def reminder_loop():
     while True:
         await asyncio.sleep(5)
-        if not NOTIFY_TARGET_ID or not CHANNEL_ACCESS_TOKEN:
-            continue
+        try:
+            if not NOTIFY_TARGET_ID or not CHANNEL_ACCESS_TOKEN:
+                continue
 
-        now = datetime.now(TZ)
+            now = datetime.now(TZ)
 
-        # 1. 每日 11:20 與 19:20 裂縫推播提醒（失敗最多重試 3 次）
-        for r_hour, r_min in RIFT_TIMES:
-            if now.hour == r_hour and now.minute == r_min:
-                rift_key = f"{now.strftime('%Y-%m-%d')}_{r_hour:02d}:{r_min:02d}"
-                if rift_key not in sent_rift_keys and failed_rift_counts.get(rift_key, 0) < 3:
+            # 1. 每日 11:20 與 19:20 裂縫推播提醒（失敗最多重試 3 次）
+            for r_hour, r_min in RIFT_TIMES:
+                if now.hour == r_hour and now.minute == r_min:
+                    rift_key = f"{now.strftime('%Y-%m-%d')}_{r_hour:02d}:{r_min:02d}"
+                    if rift_key not in sent_rift_keys and failed_rift_counts.get(rift_key, 0) < 3:
+                        try:
+                            await asyncio.to_thread(
+                                push_text,
+                                NOTIFY_TARGET_ID,
+                                f"【裂縫提醒】現在 {r_hour:02d}:{r_min:02d}，準備打裂縫囉！",
+                            )
+                            sent_rift_keys.add(rift_key)
+                            failed_rift_counts.pop(rift_key, None)
+                            print(f"[NOTIFY] 已發送 {r_hour:02d}:{r_min:02d} 裂縫提醒")
+                        except Exception as e:
+                            failed_rift_counts[rift_key] = failed_rift_counts.get(rift_key, 0) + 1
+                            print(f"裂縫提醒推播失敗（第 {failed_rift_counts[rift_key]} 次）：", repr(e))
+
+            # 2. 王重生前 60 秒推播提醒（失敗最多重試 3 次）
+            if not boss_timers:
+                continue
+
+            changed = False
+            for bid_str, info in list(boss_timers.items()):
+                respawn_iso = info.get("respawn_at")
+                if not respawn_iso or info.get("reminded"):
+                    continue
+                if info.get("retry_count", 0) >= 3:
+                    continue
+                if not bid_str.isdigit() or int(bid_str) not in BOSS_DEFINITIONS:
+                    continue
+
+                bid = int(bid_str)
+                respawn_dt = parse_iso_dt(respawn_iso)
+                remaining = (respawn_dt - now).total_seconds()
+                if 0 < remaining <= REMIND_BEFORE_SECONDS:
+                    msg = (
+                        f"【王重生提醒】\n"
+                        f"{format_boss_label(bid)} 預計在 {int(remaining)} 秒後（{format_time_str(respawn_dt, now)}）重生！"
+                    )
                     try:
-                        await asyncio.to_thread(
-                            push_text,
-                            NOTIFY_TARGET_ID,
-                            f"🌀【裂縫提醒】現在 {r_hour:02d}:{r_min:02d}，準備打裂縫囉！",
-                        )
-                        sent_rift_keys.add(rift_key)
-                        failed_rift_counts.pop(rift_key, None)
-                        print(f"[NOTIFY] 已發送 {r_hour:02d}:{r_min:02d} 裂縫提醒")
+                        await asyncio.to_thread(push_text, NOTIFY_TARGET_ID, msg)
+                        info["reminded"] = True
+                        info["retry_count"] = 0
+                        changed = True
+                        print(f"[NOTIFY] 已發送 {format_boss_label(bid)} 重生提醒")
                     except Exception as e:
-                        failed_rift_counts[rift_key] = failed_rift_counts.get(rift_key, 0) + 1
-                        print(f"裂縫提醒推播失敗（第 {failed_rift_counts[rift_key]} 次）：", repr(e))
+                        info["retry_count"] = info.get("retry_count", 0) + 1
+                        changed = True
+                        print(f"王重生推播失敗（第 {info['retry_count']} 次）：", repr(e))
 
-        # 2. 王重生前 60 秒推播提醒（失敗最多重試 3 次）
-        if not boss_timers:
-            continue
-
-        changed = False
-        for bid_str, info in list(boss_timers.items()):
-            respawn_iso = info.get("respawn_at")
-            if not respawn_iso or info.get("reminded"):
-                continue
-            if info.get("retry_count", 0) >= 3:
-                continue
-            if not bid_str.isdigit() or int(bid_str) not in BOSS_DEFINITIONS:
-                continue
-
-            bid = int(bid_str)
-            respawn_dt = datetime.fromisoformat(respawn_iso)
-            remaining = (respawn_dt - now).total_seconds()
-            if 0 < remaining <= REMIND_BEFORE_SECONDS:
-                msg = (
-                    f"⚠️【王重生提醒】\n"
-                    f"「{format_boss_label(bid)}」預計在 {int(remaining)} 秒後（{format_respawn_label(respawn_dt, now)}）重生，準備就位！"
-                )
-                try:
-                    await asyncio.to_thread(push_text, NOTIFY_TARGET_ID, msg)
-                    info["reminded"] = True
-                    info["retry_count"] = 0
-                    changed = True
-                    print(f"[NOTIFY] 已發送 {format_boss_label(bid)} 重生提醒")
-                except Exception as e:
-                    info["retry_count"] = info.get("retry_count", 0) + 1
-                    changed = True
-                    print(f"王重生推播失敗（第 {info['retry_count']} 次）：", repr(e))
-
-        if changed:
-            save_timers(boss_timers)
+            if changed:
+                save_timers(boss_timers)
+        except Exception as e:
+            print("[ERROR] reminder_loop 發生未預期錯誤：", repr(e))
 
 
 @app.on_event("startup")
@@ -382,7 +393,7 @@ def handle_text_message(event: MessageEvent):
     if lower == "reset /all":
         boss_timers.clear()
         save_timers(boss_timers)
-        reply_text(event.reply_token, "🧹 已清空全部王的重生時間紀錄。")
+        reply_text(event.reply_token, "已清空全部王的重生時間紀錄。")
         return
 
     if raw.startswith("取消 "):
@@ -394,9 +405,9 @@ def handle_text_message(event: MessageEvent):
         if str(bid) in boss_timers:
             del boss_timers[str(bid)]
             save_timers(boss_timers)
-            reply_text(event.reply_token, f"🗑️ 已清除「{format_boss_label(bid)}」的計時紀錄。")
+            reply_text(event.reply_token, f"已清除 {format_boss_label(bid)} 的計時紀錄。")
         else:
-            reply_text(event.reply_token, f"「{format_boss_label(bid)}」目前本來就沒有登記時間。")
+            reply_text(event.reply_token, f"{format_boss_label(bid)} 目前本來就沒有登記時間。")
         return
 
     if lower.startswith("k "):
@@ -416,8 +427,8 @@ def handle_text_message(event: MessageEvent):
         save_timers(boss_timers)
         reply_text(
             event.reply_token,
-            f"⚔️ 已登記擊殺「{format_boss_label(bid)}」（週期 {hours}h）\n"
-            f"⏰ 預計重生：{format_respawn_label(respawn_dt, now)}",
+            f"已登記擊殺 {format_boss_label(bid)}（{hours}h）\n"
+            f"預計重生：{format_time_str(respawn_dt, now)}",
         )
         return
 
@@ -443,8 +454,8 @@ def handle_text_message(event: MessageEvent):
         save_timers(boss_timers)
         reply_text(
             event.reply_token,
-            f"🛠️ 已手動設定「{format_boss_label(bid)}」重生時間\n"
-            f"⏰ 預計重生：{format_respawn_label(respawn_dt, now)}",
+            f"已手動設定 {format_boss_label(bid)} 重生時間\n"
+            f"預計重生：{format_time_str(respawn_dt, now)}",
         )
         return
 
@@ -463,5 +474,5 @@ def handle_text_message(event: MessageEvent):
             return
         alias_map[new_alias.lower()] = bid
         save_custom_alias(new_alias, bid)
-        reply_text(event.reply_token, f"✅ 已新增簡稱：「{new_alias}」→ {format_boss_label(bid)}")
+        reply_text(event.reply_token, f"已新增簡稱：「{new_alias}」→ {format_boss_label(bid)}")
         return
